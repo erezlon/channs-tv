@@ -32,8 +32,8 @@ const store = {
   },
 };
 
-const lang = navigator.language || "en-US";
-const guessRegion = () => (lang.split("-")[1] || "US").toUpperCase();
+const lang = () => store.get("lang") || navigator.language || "en-US";
+const guessRegion = () => ((navigator.language || "en-US").split("-")[1] || "US").toUpperCase();
 const region = () => store.get("region") || guessRegion();
 const tmdbKey = () => (TMDB_KEY || store.get("key") || "").trim();
 
@@ -43,7 +43,7 @@ const cache = new Map();
 
 async function tmdb(path, params = {}, key = tmdbKey()) {
   const url = new URL(API + path);
-  url.searchParams.set("language", lang);
+  url.searchParams.set("language", lang());
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const headers = {};
   if (isV3(key)) url.searchParams.set("api_key", key);
@@ -51,15 +51,30 @@ async function tmdb(path, params = {}, key = tmdbKey()) {
 
   const id = url.toString() + "|" + key;
   if (cache.has(id)) return cache.get(id);
-  const req = fetch(url, { headers }).then(async (res) => {
+  const get = async (tries = 0) => {
+    const res = await fetch(url, { headers });
+    // TMDB rate limit: wait and retry a couple of times
+    if (res.status === 429 && tries < 2) {
+      await new Promise((r) => setTimeout(r, (+res.headers.get("Retry-After") || 1) * 1000));
+      return get(tries + 1);
+    }
     if (res.status === 401) throw Object.assign(new Error("bad key"), { code: 401 });
-    if (!res.ok) throw new Error(`TMDB ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`TMDB ${res.status}`), { code: res.status });
     return res.json();
-  });
+  };
+  const req = get();
   cache.set(id, req);
   req.catch(() => cache.delete(id));
   return req;
 }
+
+const genreCache = {};
+const genres = (type) =>
+  (genreCache[type + lang()] ||= tmdb(`/genre/${type}/list`).then((g) => g.genres || []));
+const safe = (p) => p.catch(() => ({ results: [] }));
+const fmtDate = (d) => {
+  try { return new Date(d).toLocaleDateString(lang(), { year: "numeric", month: "short", day: "numeric" }); } catch { return d; }
+};
 
 const img = (path, size = "w342") => (path ? `${IMG}/${size}${path}` : "");
 const titleOf = (it) => it.title || it.name || "Untitled";
@@ -135,6 +150,28 @@ function row(title, items, extra = "") {
       </div>
     </section>`;
 }
+
+function personCard(p) {
+  return html`
+    <a class="person" href="#/person/${p.id}">
+      <div class="face">${p.profile_path ? html`<img src="${img(p.profile_path, "w185")}" alt="" loading="lazy" />` : mascot()}</div>
+      <b>${p.name}</b><span>${p.character || p.job || p.known_for_department || ""}</span>
+    </a>`;
+}
+
+// "Load more" button that also loads automatically when scrolled near
+function pager(btn, load) {
+  btn.addEventListener("click", load);
+  new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting && !btn.disabled && !btn.hidden) load();
+  }, { rootMargin: "500px" }).observe(btn);
+  load();
+}
+
+const readMore = (id, text, limit = 320) =>
+  String(text || "").length > limit
+    ? html`<button class="link-btn" type="button" data-expand="${id}">Read more</button>`
+    : "";
 
 const skeleton = () => html`
   <div class="skel skel-hero"></div>
@@ -260,11 +297,15 @@ function setupView(message = "") {
 async function homeView() {
   const id = fresh();
   view.innerHTML = skeleton();
-  const [movies, shows, topM, topT] = await Promise.all([
+  const [movies, shows, topM, topT, nowM, soonM, popT, airT] = await Promise.all([
     tmdb("/trending/movie/week"),
-    tmdb("/trending/tv/week"),
-    tmdb("/movie/top_rated"),
-    tmdb("/tv/top_rated"),
+    safe(tmdb("/trending/tv/week")),
+    safe(tmdb("/movie/top_rated")),
+    safe(tmdb("/tv/top_rated")),
+    safe(tmdb("/movie/now_playing", { region: region() })),
+    safe(tmdb("/movie/upcoming", { region: region() })),
+    safe(tmdb("/tv/popular")),
+    safe(tmdb("/tv/airing_today")),
   ]);
   if (stale(id)) return;
   const tag = (arr, t) => arr.results.map((r) => ({ ...r, media_type: t }));
@@ -289,9 +330,13 @@ async function homeView() {
         </header>`}
       ${row("My List", myList, html`<a class="more" href="#/library">See all</a>`)}
       ${coverflow("Trending movies", tag(movies, "movie"))}
+      ${row("In cinemas now", tag(nowM, "movie"), html`<a class="more" href="#/browse?type=movie&sort=new">More</a>`)}
       ${coverflow("Trending series", tag(shows, "tv"))}
-      ${row("Top rated movies", tag(topM, "movie"))}
-      ${row("Top rated series", tag(topT, "tv"))}
+      ${row("Coming soon", tag(soonM, "movie"))}
+      ${row("Popular series", tag(popT, "tv"), html`<a class="more" href="#/browse?type=tv">More</a>`)}
+      ${row("New episodes today", tag(airT, "tv"))}
+      ${row("Top rated movies", tag(topM, "movie"), html`<a class="more" href="#/browse?type=movie&sort=top">More</a>`)}
+      ${row("Top rated series", tag(topT, "tv"), html`<a class="more" href="#/browse?type=tv&sort=top">More</a>`)}
       ${tmdbNote()}
     </div>`;
   heroItems.set(`movie:${hero?.id}`, hero);
@@ -303,7 +348,7 @@ const heroItems = new Map();
 async function detailView(type, idStr) {
   const id = fresh();
   view.innerHTML = skeleton();
-  const d = await tmdb(`/${type}/${idStr}`, { append_to_response: "videos,credits,recommendations,watch/providers" });
+  const d = await tmdb(`/${type}/${idStr}`, { append_to_response: "videos,credits,recommendations,similar,reviews,watch/providers" });
   if (stale(id)) return;
   heroItems.set(`${type}:${d.id}`, d);
 
@@ -315,6 +360,12 @@ async function detailView(type, idStr) {
   const inList = !!lists.watch[keyOf(type, d.id)];
   const seenKey = keyOf(type, d.id);
   const seasons = (d.seasons || []).filter((s) => s.season_number > 0 && s.episode_count > 0);
+  const makers = type === "movie"
+    ? (d.credits?.crew || []).filter((c) => c.job === "Director")
+    : d.created_by || [];
+  const videos = (d.videos?.results || []).filter((v) => v.site === "YouTube" && v.key !== trailer?.key).slice(0, 12);
+  const reviews = (d.reviews?.results || []).slice(0, 3);
+  const recs = (d.recommendations?.results || []).length ? d.recommendations.results : d.similar?.results || [];
   document.title = `${titleOf(d)} · Chans TV`;
 
   view.innerHTML = html`
@@ -331,8 +382,13 @@ async function detailView(type, idStr) {
               <div class="meta">
                 ${rating(d) && html`<span class="star">★ ${rating(d)}</span>`}
                 <span>${yearOf(d)}</span>${runtime && html`<span>${runtime}</span>`}
+                ${d.status && html`<span class="chip">${d.status}</span>`}
               </div>
+              ${makers.length > 0 && html`<div class="meta">${type === "movie" ? "Directed by" : "Created by"}
+                ${makers.slice(0, 3).map((m, i) => html`${i ? ", " : ""}<a class="link" href="#/person/${m.id}">${m.name}</a>`)}</div>`}
+              ${d.tagline && html`<p class="tagline">“${d.tagline}”</p>`}
               <p class="overview" id="overview">${d.overview || "No description yet."}</p>
+              ${readMore("overview", d.overview)}
               <div class="actions">
                 ${trailer && html`<button class="btn btn-primary" type="button" data-trailer="${trailer.key}">${icon("i-play")} Trailer</button>`}
                 <button class="btn btn-soft ${inList ? "on" : ""}" type="button" data-watch="${type}:${d.id}">${inList ? "♥ In My List" : "♡ My List"}</button>
@@ -358,18 +414,225 @@ async function detailView(type, idStr) {
       ${(d.credits?.cast || []).length > 0 && html`
         <section class="section">
           <h2 class="section-title">Cast</h2>
-          <div class="row cast">${d.credits.cast.slice(0, 16).map((p) => html`
-            <div class="person">
-              <div class="face">${p.profile_path ? html`<img src="${img(p.profile_path, "w185")}" alt="" loading="lazy" />` : mascot()}</div>
-              <b>${p.name}</b><span>${p.character}</span>
-            </div>`)}</div>
+          <div class="row cast">${d.credits.cast.slice(0, 20).map(personCard)}</div>
         </section>`}
 
-      ${row("You might also love", (d.recommendations?.results || []).map((r) => ({ ...r, media_type: r.media_type || type })))}
+      <div id="collection"></div>
+
+      ${videos.length > 0 && html`
+        <section class="section">
+          <h2 class="section-title">Videos</h2>
+          <div class="row videos">${videos.map((v) => html`
+            <button class="video-card" type="button" data-trailer="${v.key}">
+              <span class="video-thumb"><img src="https://i.ytimg.com/vi/${encodeURIComponent(v.key)}/hqdefault.jpg" alt="" loading="lazy" /><span class="play">${icon("i-play")}</span></span>
+              <b>${v.name}</b><span>${v.type}</span>
+            </button>`)}</div>
+        </section>`}
+
+      ${reviews.length > 0 && html`
+        <section class="section">
+          <h2 class="section-title">Reviews</h2>
+          <div class="reviews">${reviews.map((r, i) => html`
+            <article class="panel review">
+              <div class="review-head"><b>${r.author}</b>${r.author_details?.rating && html`<span class="star">★ ${r.author_details.rating}/10</span>`}<span class="card-sub">${fmtDate(r.created_at)}</span></div>
+              <p class="review-text" id="review-${i}">${r.content}</p>
+              ${readMore(`review-${i}`, r.content, 400)}
+            </article>`)}</div>
+        </section>`}
+
+      ${row("You might also love", recs.map((r) => ({ ...r, media_type: r.media_type || type })))}
       ${tmdbNote()}
     </div>`;
 
   if (type === "tv" && seasons.length) loadSeason(d, seasons[seasons.length - 1].season_number);
+  if (d.belongs_to_collection) loadCollection(d.belongs_to_collection.id, id);
+}
+
+async function loadCollection(colId, id) {
+  try {
+    const c = await tmdb(`/collection/${colId}`);
+    const box = document.getElementById("collection");
+    if (stale(id) || !box) return;
+    const parts = (c.parts || [])
+      .map((p) => ({ ...p, media_type: "movie" }))
+      .sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9"));
+    box.innerHTML = row(`Part of ${c.name}`, parts);
+  } catch {}
+}
+
+// ── Browse (TMDB discover) ──────────────────────────────────────────────
+const SORTS = { popular: "Most popular", top: "Top rated", new: "Newest", votes: "Most voted" };
+
+async function browseView(q) {
+  const id = fresh();
+  const type = q.get("type") === "tv" ? "tv" : "movie";
+  const sort = SORTS[q.get("sort")] ? q.get("sort") : "popular";
+  const genre = q.get("genre") || "";
+  const year = /^\d{4}$/.test(q.get("year") || "") ? q.get("year") : "";
+  view.innerHTML = skeleton();
+  const list = await genres(type);
+  if (stale(id)) return;
+
+  const link = (patch) => {
+    const p = new URLSearchParams({ type, sort, genre, year, ...patch });
+    for (const [k, v] of [...p]) if (!v) p.delete(k);
+    return `#/browse?${p}`;
+  };
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: thisYear + 2 - 1950 }, (_, i) => thisYear + 1 - i);
+
+  view.innerHTML = html`
+    <div class="page-enter">
+      <div class="page-head"><h1>Browse</h1><p>Explore all of TMDB by type, genre and year.</p></div>
+      <section class="section filters">
+        <div class="seg" role="group" aria-label="Type">
+          <a href="${link({ type: "movie", genre: "" })}" aria-pressed="${type === "movie"}">🎬 Movies</a>
+          <a href="${link({ type: "tv", genre: "" })}" aria-pressed="${type === "tv"}">📺 Series</a>
+        </div>
+        <label><span class="sr-only">Sort by</span>
+          <select class="select" data-browse="sort">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${k === sort ? new Raw("selected") : ""}>${v}</option>`)}</select></label>
+        <label><span class="sr-only">Year</span>
+          <select class="select" data-browse="year"><option value="">Any year</option>${years.map((y) => html`<option value="${y}" ${String(y) === year ? new Raw("selected") : ""}>${y}</option>`)}</select></label>
+      </section>
+      <section class="section genre-chips" aria-label="Genres">
+        <a class="pill" href="${link({ genre: "" })}" aria-pressed="${!genre}">All</a>
+        ${list.map((g) => html`<a class="pill" href="${link({ genre: String(g.id) })}" aria-pressed="${String(g.id) === genre}">${g.name}</a>`)}
+      </section>
+      <section class="section">
+        <div class="grid" id="browse-grid"></div>
+        <div class="load-more"><button class="btn btn-soft" type="button" id="more-btn">Load more ✨</button></div>
+      </section>
+      ${tmdbNote()}
+    </div>`;
+
+  const dateKey = type === "movie" ? "primary_release_date" : "first_air_date";
+  const params = {
+    include_adult: "false",
+    sort_by: { popular: "popularity.desc", top: "vote_average.desc", new: `${dateKey}.desc`, votes: "vote_count.desc" }[sort],
+    "vote_count.gte": { popular: "0", top: "300", new: "5", votes: "0" }[sort],
+  };
+  if (sort === "new") params[`${dateKey}.lte`] = new Date().toISOString().slice(0, 10);
+  if (genre) params.with_genres = genre;
+  if (year) params[type === "movie" ? "primary_release_year" : "first_air_date_year"] = year;
+
+  const grid = document.getElementById("browse-grid");
+  const more = document.getElementById("more-btn");
+  let page = 0, total = 1;
+  pager(more, async () => {
+    if (page >= total || more.disabled) return;
+    more.disabled = true;
+    more.textContent = "Loading…";
+    try {
+      const r = await tmdb(`/discover/${type}`, { ...params, page: String(page + 1) });
+      if (stale(id)) return;
+      page = r.page;
+      total = Math.min(r.total_pages, 500);
+      grid.insertAdjacentHTML("beforeend", html`${r.results.map((x) => card({ ...x, media_type: type }))}`.s);
+      if (page === 1 && !r.results.length) grid.outerHTML = html`<div class="empty">${mascot()}<h2>Nothing here yet</h2><p>Try another genre or year ♡</p></div>`.s;
+    } catch {
+      toast("Couldn't load more, try again");
+    }
+    more.disabled = false;
+    more.textContent = "Load more ✨";
+    more.hidden = page >= total;
+  });
+}
+
+// ── People ──────────────────────────────────────────────────────────────
+async function personView(idStr) {
+  const id = fresh();
+  view.innerHTML = skeleton();
+  const p = await tmdb(`/person/${idStr}`, { append_to_response: "combined_credits" });
+  if (stale(id)) return;
+  document.title = `${p.name} · Chans TV`;
+  const all = [...(p.combined_credits?.cast || []), ...(p.combined_credits?.crew || [])]
+    .filter((c) => c.media_type === "movie" || c.media_type === "tv");
+  const uniq = [...new Map(all.map((c) => [c.media_type + c.id, c])).values()];
+  const known = [...uniq].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, 20);
+  const dated = uniq
+    .filter((c) => c.release_date || c.first_air_date)
+    .sort((a, b) => (b.release_date || b.first_air_date).localeCompare(a.release_date || a.first_air_date));
+
+  view.innerHTML = html`
+    <div class="page-enter">
+      <section class="section person-hero">
+        <div class="detail-poster">${p.profile_path ? html`<img src="${img(p.profile_path, "h632")}" alt="${p.name}" />` : mascot()}</div>
+        <div>
+          <div class="kicker">${p.known_for_department || "Person"}</div>
+          <h1 class="big-title">${p.name}</h1>
+          <div class="meta">
+            ${p.birthday && html`<span>🎂 ${fmtDate(p.birthday)}</span>`}
+            ${p.deathday && html`<span>🕊️ ${fmtDate(p.deathday)}</span>`}
+            ${p.place_of_birth && html`<span>📍 ${p.place_of_birth}</span>`}
+            <span class="chip">${uniq.length} titles</span>
+          </div>
+          <p class="overview" id="bio">${p.biography || "No biography on TMDB yet."}</p>
+          ${readMore("bio", p.biography)}
+        </div>
+      </section>
+      ${row("Known for", known)}
+      ${dated.length > 0 && html`
+        <section class="section">
+          <h2 class="section-title">All credits</h2>
+          <div class="grid">${dated.slice(0, 80).map(card)}</div>
+        </section>`}
+      ${tmdbNote()}
+    </div>`;
+}
+
+// ── Full search page ────────────────────────────────────────────────────
+async function searchView(q) {
+  const id = fresh();
+  const query = (q.get("q") || "").trim();
+  view.innerHTML = html`
+    <div class="page-enter">
+      <div class="page-head">
+        <h1>Search</h1>
+        <form class="search-page" id="search-page-form" role="search">
+          <label class="sr-only" for="sp-input">Search movies, series and people</label>
+          <input class="input" id="sp-input" name="q" value="${query}" placeholder="Search movies, series & people…" autocomplete="off" />
+          <button class="btn btn-primary" type="submit">${icon("i-search")} Search</button>
+        </form>
+      </div>
+      <div id="sp-people"></div>
+      <section class="section">
+        <div class="grid" id="sp-grid"></div>
+        <div class="load-more"><button class="btn btn-soft" type="button" id="more-btn">Load more ✨</button></div>
+      </section>
+    </div>`;
+  document.getElementById("search-page-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = document.getElementById("sp-input").value.trim();
+    if (v) location.hash = `#/search?q=${encodeURIComponent(v)}`;
+  });
+  const more = document.getElementById("more-btn");
+  if (!query) { more.hidden = true; document.getElementById("sp-input").focus(); return; }
+
+  const grid = document.getElementById("sp-grid");
+  let page = 0, total = 1, found = 0;
+  pager(more, async () => {
+    if (page >= total || more.disabled) return;
+    more.disabled = true;
+    try {
+      const r = await tmdb("/search/multi", { query, include_adult: "false", page: String(page + 1) });
+      if (stale(id)) return;
+      page = r.page;
+      total = Math.min(r.total_pages, 500);
+      const people = r.results.filter((x) => x.media_type === "person");
+      const titles = r.results.filter((x) => x.media_type === "movie" || x.media_type === "tv");
+      found += titles.length + people.length;
+      if (page === 1 && people.length) {
+        document.getElementById("sp-people").innerHTML = html`
+          <section class="section"><h2 class="section-title">People</h2><div class="row cast">${people.map(personCard)}</div></section>`.s;
+      }
+      grid.insertAdjacentHTML("beforeend", html`${titles.map(card)}`.s);
+      if (page >= total && !found) grid.outerHTML = html`<div class="empty">${mascot()}<h2>No results for “${query}”</h2><p>Check the spelling or try a shorter title 🥺</p></div>`.s;
+    } catch {
+      toast("Search isn't working right now");
+    }
+    more.disabled = false;
+    more.hidden = page >= total;
+  });
 }
 
 function whereToWatch(d) {
@@ -408,7 +671,7 @@ function whereToWatch(d) {
 }
 
 const dedupe = (list) => [...new Map(list.map((p) => [p.provider_id, p])).values()];
-const regionNames = (() => { try { return new Intl.DisplayNames([lang], { type: "region" }); } catch { return null; } })();
+const regionNames = (() => { try { return new Intl.DisplayNames([navigator.language || "en"], { type: "region" }); } catch { return null; } })();
 const regionName = (c) => { try { return regionNames?.of(c) || c; } catch { return c; } };
 
 async function loadSeason(show, num) {
@@ -453,6 +716,12 @@ function libraryView() {
     </div>`;
 }
 
+const LANGS = [
+  ["en-US", "English"], ["he-IL", "עברית"], ["ar-SA", "العربية"], ["es-ES", "Español"], ["fr-FR", "Français"],
+  ["de-DE", "Deutsch"], ["it-IT", "Italiano"], ["pt-BR", "Português"], ["ru-RU", "Русский"], ["tr-TR", "Türkçe"],
+  ["nl-NL", "Nederlands"], ["pl-PL", "Polski"], ["hi-IN", "हिन्दी"], ["ja-JP", "日本語"], ["ko-KR", "한국어"], ["zh-CN", "中文"],
+];
+
 function settingsView() {
   fresh();
   const theme = document.documentElement.dataset.theme;
@@ -467,6 +736,10 @@ function settingsView() {
               <button type="button" data-theme-set="kawaii" aria-pressed="${theme === "kawaii"}">🌸 Kawaii</button>
               <button type="button" data-theme-set="midnight" aria-pressed="${theme === "midnight"}">🌙 Midnight</button>
             </div>
+          </div>
+          <div class="panel setting">
+            <div><h3>Language</h3><p>Titles and descriptions from TMDB, when translated.</p></div>
+            <select class="select" data-lang aria-label="Language">${LANGS.map(([code, name]) => html`<option value="${code}" ${code === lang() ? new Raw("selected") : ""}>${name}</option>`)}</select>
           </div>
           <div class="panel setting">
             <div><h3>Country</h3><p>Used for "Where to watch". Currently ${regionName(region())}.</p></div>
@@ -533,15 +806,16 @@ function openSearch() {
       try {
         const data = await tmdb("/search/multi", { query: mine, include_adult: "false" });
         if (mine !== q) return;
-        const res = data.results.filter((r) => r.media_type === "movie" || r.media_type === "tv").slice(0, 12);
+        const res = data.results.filter((r) => r.media_type !== "person" || r.profile_path).slice(0, 12);
         sel = -1;
         out.innerHTML = res.length
           ? html`${res.map((r) => html`
               <a class="result" role="option" href="#/${r.media_type}/${r.id}" data-close-after>
-                ${r.poster_path ? html`<img src="${img(r.poster_path, "w92")}" alt="" />` : html`<span class="ph"></span>`}
-                <div><b>${titleOf(r)}</b><span>${yearOf(r)}${rating(r) ? ` · ★ ${rating(r)}` : ""}</span></div>
-                <span class="badge">${r.media_type === "tv" ? "Series" : "Movie"}</span>
-              </a>`)}`
+                ${r.poster_path || r.profile_path ? html`<img src="${img(r.poster_path || r.profile_path, "w92")}" alt="" />` : html`<span class="ph"></span>`}
+                <div><b>${titleOf(r)}</b><span>${r.media_type === "person" ? r.known_for_department || "" : html`${yearOf(r)}${rating(r) ? ` · ★ ${rating(r)}` : ""}`}</span></div>
+                <span class="badge">${{ tv: "Series", movie: "Movie", person: "Person" }[r.media_type]}</span>
+              </a>`)}
+              <a class="result see-all" href="#/search?q=${encodeURIComponent(mine)}" data-close-after>See all results for “${mine}” →</a>`
           : html`<p class="hint">No results for "${mine}" 🥺</p>`;
       } catch {
         out.innerHTML = html`<p class="hint">Search isn't working right now. Try again soon.</p>`;
@@ -553,7 +827,12 @@ function openSearch() {
     const list = items();
     if (e.key === "ArrowDown" && list.length) { sel = (sel + 1) % list.length; mark(); e.preventDefault(); }
     else if (e.key === "ArrowUp" && list.length) { sel = (sel - 1 + list.length) % list.length; mark(); e.preventDefault(); }
-    else if (e.key === "Enter") { const t = list[Math.max(sel, 0)]; if (t) { location.hash = t.getAttribute("href"); closeModal(); } }
+    else if (e.key === "Enter") {
+      const t = sel >= 0 ? list[sel] : null;
+      if (t) location.hash = t.getAttribute("href");
+      else if (input.value.trim()) location.hash = `#/search?q=${encodeURIComponent(input.value.trim())}`;
+      closeModal();
+    }
   });
   modalRoot.dataset.return = "";
   modalRoot._return = last;
@@ -581,9 +860,11 @@ async function route() {
   if (!tmdbKey()) return setupView();
   document.body.classList.remove("no-rail");
   document.title = "Chans TV";
-  const path = location.hash.replace(/^#/, "") || "/";
+  const [path = "/", qs = ""] = (location.hash.replace(/^#/, "") || "/").split("?");
+  const q = new URLSearchParams(qs);
   const m = path.match(/^\/(movie|tv)\/(\d+)$/);
-  const nav = m ? "" : path.split("/")[1] || "home";
+  const person = path.match(/^\/person\/(\d+)$/);
+  const nav = m || person ? "" : path.split("/")[1] || "home";
   document.querySelectorAll("[data-nav]").forEach((a) => {
     const on = a.dataset.nav === nav;
     a.classList.toggle("active", on);
@@ -592,6 +873,9 @@ async function route() {
   window.scrollTo({ top: 0 });
   try {
     if (m) await detailView(m[1], m[2]);
+    else if (person) await personView(person[1]);
+    else if (path === "/browse") await browseView(q);
+    else if (path === "/search") await searchView(q);
     else if (path === "/library") libraryView();
     else if (path === "/settings") settingsView();
     else await homeView();
@@ -618,6 +902,12 @@ document.addEventListener("click", (e) => {
   if ("close" in d && (t === e.target || t.tagName === "BUTTON")) return closeModal();
   if ("closeAfter" in d) return closeModal();
   if (d.trailer) return openTrailer(d.trailer);
+  if (d.expand) {
+    const el = document.getElementById(d.expand);
+    const open = el?.classList.toggle("full");
+    t.textContent = open ? "Show less" : "Read more";
+    return;
+  }
   if (d.jump) { e.preventDefault(); return document.getElementById(d.jump)?.scrollIntoView({ behavior: "smooth" }); }
   if (d.themeSet) {
     document.documentElement.dataset.theme = d.themeSet;
@@ -671,6 +961,20 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("change", (e) => {
+  if (e.target.matches("[data-lang]")) {
+    store.set("lang", e.target.value);
+    cache.clear();
+    for (const k in genreCache) delete genreCache[k];
+    return toast("Language updated ✨");
+  }
+  if (e.target.dataset.browse) {
+    const [p, qs] = location.hash.slice(1).split("?");
+    const q = new URLSearchParams(qs);
+    if (e.target.value) q.set(e.target.dataset.browse, e.target.value);
+    else q.delete(e.target.dataset.browse);
+    location.hash = `${p}?${q}`;
+    return;
+  }
   if (e.target.matches("[data-region]")) {
     store.set("region", e.target.value);
     toast(`Country set to ${regionName(e.target.value)}`);
