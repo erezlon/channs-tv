@@ -1971,3 +1971,17 @@ a.person:hover .face {
         flex-basis: 220px;
     }
 }
+
+/* ── Hover trailer preview ─────────────────────────────────────────────── */
+.poster .preview { position: absolute; inset: 0; z-index: 3; background: #000; animation: fade-in .4s ease both; pointer-events: none; overflow: hidden; }
+.poster .preview iframe { position: absolute; top: 50%; left: 50%; width: 320%; height: 100%; transform: translate(-50%, -50%); border: 0; }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* ── Calendar ──────────────────────────────────────────────────────────── */
+.cal-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.cal-item { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 18px; background: var(--card); border: 2px solid var(--line); color: inherit; text-decoration: none; transition: transform .2s, box-shadow .2s; }
+.cal-item:hover, .cal-item:focus-visible { transform: translateY(-2px); box-shadow: 0 10px 24px -12px var(--shadow); }
+.cal-item img, .cal-item svg { width: 46px; height: 69px; flex: none; border-radius: 10px; object-fit: cover; }
+.cal-item span { display: grid; gap: 4px; min-width: 0; }
+.cal-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-item small { color: var(--ink2); }

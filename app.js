@@ -716,6 +716,38 @@ function libraryView() {
     </div>`;
 }
 
+// ── Calendar: next episodes and releases for everything in My List ──────
+async function calendarView() {
+  const id = fresh();
+  view.innerHTML = skeleton().s;
+  const today = new Date().toISOString().slice(0, 10);
+  const saved = Object.values(lists.watch);
+  const shows = await Promise.all(saved.filter((s) => s.media_type === "tv").map((s) => safe(tmdb(`/tv/${s.id}`, { language: lang() }))));
+  if (stale(id)) return;
+  const events = [];
+  for (const sh of shows) {
+    const ep = sh.next_episode_to_air;
+    if (ep?.air_date) events.push({ date: ep.air_date, it: { ...sh, media_type: "tv" }, what: `S${ep.season_number} · E${ep.episode_number}${ep.name ? ` · ${ep.name}` : ""}` });
+  }
+  for (const mv of saved.filter((s) => s.media_type === "movie" && s.release_date >= today))
+    events.push({ date: mv.release_date, it: mv, what: "Movie release" });
+  events.sort((a, b) => a.date.localeCompare(b.date));
+  const days = Map.groupBy ? Map.groupBy(events, (e) => e.date) : events.reduce((m, e) => m.set(e.date, [...(m.get(e.date) || []), e]), new Map());
+  view.innerHTML = html`
+    <div class="page-enter">
+      <div class="page-head"><h1>Calendar 📅</h1><p>What's coming next for the series and movies in My List.</p></div>
+      ${events.length
+        ? [...days].map(([date, list]) => html`
+          <section class="section cal-day"><h2 class="section-title">${date === today ? "Today" : fmtDate(date)}</h2>
+            <div class="cal-list">${list.map((e) => html`
+              <a class="cal-item" href="#/${e.it.media_type}/${e.it.id}">
+                ${e.it.poster_path ? html`<img src="${img(e.it.poster_path, "w92")}" alt="" loading="lazy" />` : mascot()}
+                <span><b>${titleOf(e.it)}</b><small>${e.what}</small></span>
+              </a>`)}</div></section>`)
+        : html`<div class="empty">${mascot()}<h2>Nothing scheduled yet</h2><p>Add series that are still airing, or movies that aren't out yet, to My List and their dates show up here.</p><a class="btn btn-primary" href="#/browse">Browse titles</a></div>`}
+    </div>`;
+}
+
 const LANGS = [
   ["en-US", "English"], ["he-IL", "עברית"], ["ar-SA", "العربية"], ["es-ES", "Español"], ["fr-FR", "Français"],
   ["de-DE", "Deutsch"], ["it-IT", "Italiano"], ["pt-BR", "Português"], ["ru-RU", "Русский"], ["tr-TR", "Türkçe"],
@@ -735,6 +767,13 @@ function settingsView() {
             <div class="seg" role="group" aria-label="Theme">
               <button type="button" data-theme-set="kawaii" aria-pressed="${theme === "kawaii"}">🌸 Kawaii</button>
               <button type="button" data-theme-set="midnight" aria-pressed="${theme === "midnight"}">🌙 Midnight</button>
+            </div>
+          </div>
+          <div class="panel setting">
+            <div><h3>Hover trailers</h3><p>Play a muted trailer when you rest the mouse on a poster.</p></div>
+            <div class="seg" role="group" aria-label="Hover trailers">
+              <button type="button" data-hover-set="on" aria-pressed="${store.get("hoverTrailers") !== false}">On</button>
+              <button type="button" data-hover-set="off" aria-pressed="${store.get("hoverTrailers") === false}">Off</button>
             </div>
           </div>
           <div class="panel setting">
@@ -877,6 +916,7 @@ async function route() {
     else if (path === "/browse") await browseView(q);
     else if (path === "/search") await searchView(q);
     else if (path === "/library") libraryView();
+    else if (path === "/calendar") await calendarView();
     else if (path === "/settings") settingsView();
     else await homeView();
   } catch (err) {
@@ -909,6 +949,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (d.jump) { e.preventDefault(); return document.getElementById(d.jump)?.scrollIntoView({ behavior: "smooth" }); }
+  if (d.hoverSet) {
+    store.set("hoverTrailers", d.hoverSet === "on");
+    return document.querySelectorAll("[data-hover-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t)));
+  }
   if (d.themeSet) {
     document.documentElement.dataset.theme = d.themeSet;
     store.set("theme", d.themeSet);
@@ -1030,6 +1074,33 @@ window.addEventListener("pointermove", (e) => {
     el.style.setProperty("--py", (y - 0.5).toFixed(3));
   });
 }, { passive: true });
+
+// ── Hover a card and its trailer plays (muted), like a streaming app ─────
+const hoverOk = matchMedia("(hover: hover) and (pointer: fine)");
+const trailerCache = new Map();
+let hoverTimer, hoverCard;
+const stopPreview = () => { clearTimeout(hoverTimer); hoverCard?.querySelector(".preview")?.remove(); hoverCard = null; };
+document.addEventListener("pointerover", (e) => {
+  const c = e.target.closest?.("a.card");
+  if (c === hoverCard) return;
+  stopPreview();
+  if (!c || !hoverOk.matches || still.matches || store.get("hoverTrailers") === false) return;
+  const [, type, id] = c.getAttribute("href").match(/^#\/(movie|tv)\/(\d+)$/) || [];
+  if (!id) return;
+  hoverCard = c;
+  hoverTimer = setTimeout(async () => {
+    const k = `${type}/${id}`;
+    if (!trailerCache.has(k)) {
+      const v = await safe(tmdb(`/${k}/videos`));
+      const yt = (v.results || []).filter((x) => x.site === "YouTube");
+      trailerCache.set(k, (yt.find((x) => x.type === "Trailer") || yt[0])?.key || "");
+    }
+    const key = trailerCache.get(k);
+    if (!key || hoverCard !== c) return;
+    c.querySelector(".poster").insertAdjacentHTML("beforeend", html`<div class="preview" aria-hidden="true"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1&loop=1&playlist=${encodeURIComponent(key)}" tabindex="-1" title="" allow="autoplay; encrypted-media"></iframe></div>`.s);
+  }, 800);
+});
+window.addEventListener("hashchange", stopPreview);
 
 window.addEventListener("resize", () => document.querySelectorAll("[data-flow]").forEach(layoutFlow));
 
