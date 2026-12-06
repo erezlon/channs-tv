@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chans TV · your cozy pink movie &amp; series app</title>
+<meta name="description" content="Chans TV is a cute, pink desktop app for browsing trending movies and series, keeping a watch library, subtitles and downloads. Windows, macOS and Linux." />
+<meta name="theme-color" content="#ff5fa2" />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --pink: #ff5fa2;
+    --pink2: #ff8cc0;
+    --pink-deep: #e0478b;
+    --blush: #ffd1e6;
+    --blush2: #ffe6f0;
+    --bg: #fff0f6;
+    --ink: #5b2944;
+    --ink2: #8c4f6d;
+    --ink3: #b47b97;
+    --white: #fff;
+    --radius: 24px;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --font: "Fredoka", ui-rounded, "Nunito", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: var(--font);
+    color: var(--ink);
+    background:
+      radial-gradient(circle, rgba(255,95,162,.13) 2.5px, transparent 3px) 0 0/34px 34px,
+      radial-gradient(circle, rgba(255,95,162,.08) 2px, transparent 2.5px) 17px 17px/34px 34px,
+      radial-gradient(1100px 650px at 90% -10%, #ffc9e1, transparent 70%),
+      var(--bg);
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; border-radius: 8px; }
+  .wrap { width: min(1120px, 100% - 40px); margin: 0 auto; }
+
+  /* ── Nav ── */
+  nav {
+    position: sticky; top: 14px; z-index: 50;
+    margin: 14px auto 0; width: min(1120px, 100% - 28px);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 10px 14px 10px 18px;
+    background: rgba(255,255,255,.82); backdrop-filter: blur(16px);
+    border: 2px solid var(--blush); border-radius: 999px;
+    box-shadow: 0 10px 30px -12px rgba(214,70,140,.35);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 21px; text-decoration: none; color: var(--pink); }
+  .brand svg { width: 38px; height: 38px; }
+  .nav-links { display: flex; gap: 6px; align-items: center; }
+  .nav-links a { text-decoration: none; font-weight: 500; color: var(--ink2); padding: 8px 14px; border-radius: 999px; transition: background .2s, color .2s; }
+  .nav-links a:hover { background: var(--blush2); color: var(--pink); }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font: 600 16px var(--font); text-decoration: none; cursor: pointer;
+    padding: 13px 26px; border-radius: 999px; border: 2px solid transparent;
+    transition: transform .15s var(--ease), box-shadow .2s var(--ease), background .2s;
+  }
+  .btn-primary {
+    color: #fff; background: linear-gradient(180deg, var(--pink2), var(--pink));
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.45), 0 5px 0 var(--pink-deep), 0 14px 28px -10px var(--pink);
+  }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: inset 0 2px 0 rgba(255,255,255,.5), 0 7px 0 var(--pink-deep), 0 20px 34px -10px var(--pink); }
+  .btn-soft { color: var(--ink); background: #fff; border-color: #ffc2dd; box-shadow: 0 5px 0 #ffc2dd; }
+  .btn-soft:hover { transform: translateY(-2px); border-color: var(--pink2); box-shadow: 0 7px 0 var(--pink2); }
+  .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--pink-deep); }
+  .btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; transform: none; }
+  .nav-links .btn { padding: 9px 18px; font-size: 15px; }
+
+  /* ── Hero ── */
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 48px; align-items: center; padding: 80px 0 60px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--pink); background: #fff; border: 2px solid var(--blush); padding: 6px 14px; border-radius: 999px; margin-bottom: 20px; }
+  h1 {
+    font-size: clamp(44px, 6.4vw, 78px); line-height: 1.02; font-weight: 700; margin-bottom: 20px;
+    color: #fff; -webkit-text-stroke: 2px var(--pink); paint-order: stroke fill;
+    text-shadow: 0 4px 0 var(--pink), 0 8px 0 #ffb3d4, 0 20px 30px rgba(214,70,140,.3);
+  }
+  h1 .soft { color: var(--pink); -webkit-text-stroke: 0; }
+  .lead { font-size: 19px; color: var(--ink2); max-width: 520px; margin-bottom: 30px; }
+  .hero-cta { display: flex; gap: 14px; flex-wrap: wrap; }
+  .hero-note { margin-top: 18px; font-size: 14px; color: var(--ink3); }
+
+  /* app mock, tilts with the pointer */
+  .stage { perspective: 1200px; position: relative; }
+  .mock {
+    --rx: 6deg; --ry: -14deg;
+    transform: rotateX(var(--rx)) rotateY(var(--ry));
+    transition: transform .4s var(--ease);
+    background: #fff; border: 4px solid #fff; border-radius: 26px;
+    box-shadow: 0 0 0 3px #ffc2dd, 30px 40px 70px -20px rgba(214,70,140,.5);
+    display: grid; grid-template-columns: 54px 1fr; overflow: hidden;
+    aspect-ratio: 16/11;
+  }
+  .mock-side { background: linear-gradient(#fff, #fff5fa); border-right: 2px dashed #ffc2dd; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; }
+  .mock-side i { width: 28px; height: 28px; border-radius: 10px; background: var(--blush2); display: block; }
+  .mock-side i.on { background: linear-gradient(var(--pink2), var(--pink)); box-shadow: 0 3px 0 var(--pink-deep); }
+  .mock-main { background: var(--bg); padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+  .mock-hero { border-radius: 16px; height: 38%; background: linear-gradient(110deg, #fff0f6 25%, #ffb3d4 60%, #ff7ab3); position: relative; padding: 12px 14px; }
+  .mock-hero b { display: block; width: 42%; height: 16px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 2px var(--pink); margin-bottom: 8px; }
+  .mock-hero s { display: block; width: 55%; height: 7px; border-radius: 4px; background: #f3c4da; margin-bottom: 5px; }
+  .mock-hero u { position: absolute; left: 14px; bottom: 12px; width: 70px; height: 20px; border-radius: 99px; background: var(--pink); box-shadow: 0 3px 0 var(--pink-deep); }
+  .mock-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+  .mock-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; flex: 1; }
+  .mock-row span { border-radius: 10px; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--blush), 0 6px 12px rgba(214,70,140,.18); }
+  .mock-row span:nth-child(1) { background: linear-gradient(160deg, #ffa8cf, #b03a78); }
+  .mock-row span:nth-child(2) { background: linear-gradient(160deg, #d9b3ff, #6b3fa8); transform: translateY(-6px); }
+  .mock-row span:nth-child(3) { background: linear-gradient(160deg, #ffd0a8, #c0566d); }
+  .mock-row span:nth-child(4) { background: linear-gradient(160deg, #b8e4ff, #4c69b0); }
+  .mock-row span:nth-child(5) { background: linear-gradient(160deg, #ffc2e2, #d14d8f); }
+  .mascot-float { position: absolute; width: 140px; right: -20px; bottom: -46px; filter: drop-shadow(0 14px 18px rgba(214,70,140,.35)); animation: bob 3.2s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-12px) rotate(-4deg); } }
+
+  .sparkle { position: absolute; color: var(--pink2); pointer-events: none; animation: twinkle 2.6s ease-in-out infinite; }
+  @keyframes twinkle { 50% { opacity: .25; transform: scale(.8) rotate(20deg); } }
+
+  /* ── Sections ── */
+  section { padding: 70px 0; }
+  .sec-head { text-align: center; margin-bottom: 40px; }
+  h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; color: var(--pink); text-shadow: 0 3px 0 #ffd1e6; }
+  h2::before { content: "🎀 "; }
+  .sec-head p { color: var(--ink2); font-size: 18px; margin-top: 6px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .feature {
+    background: #fff; border: 2px solid #ffe0ee; border-radius: var(--radius); padding: 24px;
+    box-shadow: 0 8px 0 #ffe0ee; transition: transform .25s var(--ease), box-shadow .25s, border-color .25s;
+  }
+  .feature:hover { transform: translateY(-6px) rotate(-.6deg); border-color: var(--pink2); box-shadow: 0 12px 0 #ffd1e6, 0 24px 40px -18px rgba(214,70,140,.45); }
+  .feature .ico { width: 54px; height: 54px; display: grid; place-items: center; font-size: 26px; border-radius: 18px; background: var(--blush2); margin-bottom: 14px; }
+  .feature h3 { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+  .feature p { color: var(--ink2); font-size: 15.5px; }
+
+  .themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+  .theme { border-radius: 20px; padding: 12px; background: #fff; border: 2px solid #ffe0ee; text-align: center; font-weight: 600; }
+  .theme .sw { height: 84px; border-radius: 14px; margin-bottom: 10px; position: relative; overflow: hidden; }
+  .theme .sw::after { content: ""; position: absolute; left: 12px; right: 40%; bottom: 12px; height: 12px; border-radius: 8px; background: var(--a, var(--pink)); }
+  .theme small { display: block; font-weight: 400; color: var(--ink3); font-size: 13px; }
+  .theme.star { border-color: var(--pink); box-shadow: 0 6px 0 #ffd1e6; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; counter-reset: s; }
+  .step { position: relative; background: #fff; border: 2px dashed #ffc2dd; border-radius: var(--radius); padding: 30px 24px 24px; }
+  .step::before { counter-increment: s; content: counter(s); position: absolute; top: -20px; left: 22px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 700; font-size: 20px; background: linear-gradient(var(--pink2), var(--pink)); box-shadow: 0 4px 0 var(--pink-deep); }
+  .step h3 { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+  .step p { color: var(--ink2); }
+
+  .download {
+    text-align: center; background: #fff; border: 3px solid #fff; border-radius: 36px; padding: 56px 24px;
+    box-shadow: 0 0 0 3px #ffc2dd, 0 30px 60px -24px rgba(214,70,140,.45);
+    position: relative; overflow: hidden;
+  }
+  .download .mascot { width: 120px; margin: 0 auto 10px; display: block; animation: bob 3.2s ease-in-out infinite; }
+  .dl-buttons { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
+  .dl-note { margin-top: 18px; color: var(--ink3); font-size: 14px; }
+
+  footer { padding: 40px 0 50px; text-align: center; color: var(--ink3); font-size: 14px; }
+  footer a { color: var(--pink); }
+  .heart { color: var(--pink); }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; padding-top: 50px; }
+    .stage { max-width: 520px; margin: 10px auto 40px; }
+    .nav-links a:not(.btn) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Original mascot: "Chanie", a little TV with bunny ears and a bow -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mascot" viewBox="0 0 200 200">
+    <ellipse cx="72" cy="40" rx="15" ry="34" fill="#fff" stroke="#ff8cc0" stroke-width="5" transform="rotate(-14 72 40)"/>
+    <ellipse cx="72" cy="42" rx="6" ry="22" fill="#ffd1e6" transform="rotate(-14 72 42)"/>
+    <ellipse cx="128" cy="40" rx="15" ry="34" fill="#fff" stroke="#ff8cc0" stroke-width="5" transform="rotate(14 128 40)"/>
+    <ellipse cx="128" cy="42" rx="6" ry="22" fill="#ffd1e6" transform="rotate(14 128 42)"/>
+    <rect x="28" y="62" width="144" height="112" rx="34" fill="#ff8cc0"/>
+    <rect x="28" y="62" width="144" height="104" rx="34" fill="#ffb3d4"/>
+    <rect x="44" y="76" width="112" height="78" rx="24" fill="#fff"/>
+    <circle cx="80" cy="112" r="7" fill="#5b2944"/>
+    <circle cx="120" cy="112" r="7" fill="#5b2944"/>
+    <circle cx="82.5" cy="109.5" r="2.4" fill="#fff"/>
+    <circle cx="122.5" cy="109.5" r="2.4" fill="#fff"/>
+    <ellipse cx="66" cy="126" rx="9" ry="5.5" fill="#ffc2dd"/>
+    <ellipse cx="134" cy="126" rx="9" ry="5.5" fill="#ffc2dd"/>
+    <path d="M92 124 q8 8 16 0" fill="none" stroke="#5b2944" stroke-width="4" stroke-linecap="round"/>
+    <g transform="translate(150 70) rotate(18)">
+      <path d="M0 0 L-22 -14 Q-28 0 -22 14 Z" fill="#ff5fa2"/>
+      <path d="M0 0 L22 -14 Q28 0 22 14 Z" fill="#ff5fa2"/>
+      <circle r="7" fill="#e0478b"/>
+    </g>
+    <rect x="62" y="172" width="16" height="12" rx="5" fill="#ff8cc0"/>
+    <rect x="122" y="172" width="16" height="12" rx="5" fill="#ff8cc0"/>
+  </symbol>
+</svg>
+
+<nav aria-label="Main">
+  <a class="brand" href="#top"><svg aria-hidden="true"><use href="#mascot"/></svg>Chans TV</a>
+  <div class="nav-links">
+    <a href="#features">Features</a>
+    <a href="#themes">Themes</a>
+    <a href="#setup">Setup</a>
+    <a class="btn btn-primary" href="#download">Download</a>
+  </div>
+</nav>
+
+<main id="top" class="wrap">
+  <header class="hero">
+    <div>
+      <span class="eyebrow">✨ Free desktop app · Windows · macOS · Linux</span>
+      <h1>Movie night, <span class="soft">but cuter</span> ♡</h1>
+      <p class="lead">Chans TV is a cozy pink app for discovering trending movies and series, keeping your watch library tidy, and picking up right where you left off.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#download">⬇ Download Chans TV</a>
+        <a class="btn btn-soft" href="#features">See what it does</a>
+      </div>
+      <p class="hero-note">No ads · No trackers · Open source</p>
+    </div>
+
+    <div class="stage" id="stage">
+      <span class="sparkle" style="top:-26px;left:8%;font-size:26px">✦</span>
+      <span class="sparkle" style="top:18%;right:-18px;font-size:20px;animation-delay:.8s">✧</span>
+      <span class="sparkle" style="bottom:8%;left:-22px;font-size:22px;animation-delay:1.4s">✦</span>
+      <div class="mock" id="mock" aria-hidden="true">
+        <div class="mock-side"><i></i><i class="on"></i><i></i><i></i></div>
+        <div class="mock-main">
+          <div class="mock-hero"><b></b><s></s><s style="width:40%"></s><u></u></div>
+          <div class="mock-title">🎀 Trending today</div>
+          <div class="mock-row"><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <svg class="mascot-float" viewBox="0 0 200 200" role="img" aria-label="Chanie, the Chans TV mascot"><use href="#mascot"/></svg>
+    </div>
+  </header>
+
+  <section id="features">
+    <div class="sec-head">
+      <h2>Everything in one cute place</h2>
+      <p>All the bits you need for a comfy watch night.</p>
+    </div>
+    <div class="grid">
+      <article class="feature"><div class="ico">🔥</div><h3>Trending every day</h3><p>Fresh picks for movies and series, plus top rated and recommendations based on what you watch.</p></article>
+      <article class="feature"><div class="ico">📚</div><h3>Your library</h3><p>Watchlist, history and progress bars, so you always know which episode is next.</p></article>
+      <article class="feature"><div class="ico">💬</div><h3>Subtitles</h3><p>Find and manage subtitles in your language right inside the app.</p></article>
+      <article class="feature"><div class="ico">🌸</div><h3>Anime friendly</h3><p>Anime gets its details from AniList, with proper episode numbering.</p></article>
+      <article class="feature"><div class="ico">🎮</div><h3>Couch mode</h3><p>Use a gamepad or keyboard shortcuts to browse from the sofa.</p></article>
+      <article class="feature"><div class="ico">🛡️</div><h3>Clean &amp; private</h3><p>No ads, no trackers, no account. Your library stays on your computer.</p></article>
+    </div>
+  </section>
+
+  <section id="themes">
+    <div class="sec-head">
+      <h2>Make it yours</h2>
+      <p>Kawaii pink is the default, but there are six themes and seven accent colors.</p>
+    </div>
+    <div class="themes">
+      <div class="theme star"><div class="sw" style="background:#fff0f6;box-shadow:inset 0 0 0 2px #ffd1e6"></div>Kawaii<small>default ♡</small></div>
+      <div class="theme"><div class="sw" style="background:#0a0a0a;--a:#e50914"></div>Dark<small>classic</small></div>
+      <div class="theme"><div class="sw" style="background:#000;--a:#7c3aed"></div>AMOLED<small>very black</small></div>
+      <div class="theme"><div class="sw" style="background:#1a1410;--a:#d97706"></div>Mocha<small>warm brown</small></div>
+      <div class="theme"><div class="sw" style="background:#161b22;--a:#2563eb"></div>Slate<small>cool grey</small></div>
+      <div class="theme"><div class="sw" style="background:#ebebed;--a:#059669"></div>Light<small>bright</small></div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="sec-head">
+      <h2>Ready in 3 steps</h2>
+      <p>Takes about two minutes.</p>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>Download</h3><p>Grab the installer for your computer below and open it.</p></div>
+      <div class="step"><h3>Get a free TMDB key</h3><p>Make a free account on <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org</a> and copy your API Read Access Token or API Key.</p></div>
+      <div class="step"><h3>Paste &amp; relax</h3><p>Paste it into Chans TV on first launch. Done! Grab a snack ♡</p></div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="download">
+      <span class="sparkle" style="top:30px;left:12%;font-size:28px">✦</span>
+      <span class="sparkle" style="top:60px;right:14%;font-size:22px;animation-delay:1s">✧</span>
+      <svg class="mascot" viewBox="0 0 200 200" role="img" aria-label="Chanie waving hello"><use href="#mascot"/></svg>
+      <h2>Get Chans TV</h2>
+      <p class="sec-head" style="margin:6px 0 0"><span style="color:var(--ink2);font-size:18px">Free forever. Pick your computer:</span></p>
+      <div class="dl-buttons">
+        <a class="btn btn-primary" data-dl="windows" href="#">🪟 Windows</a>
+        <a class="btn btn-primary" data-dl="mac" href="#">🍎 macOS</a>
+        <a class="btn btn-primary" data-dl="linux" href="#">🐧 Linux</a>
+      </div>
+      <p class="dl-note" id="dl-note"></p>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Made with <span class="heart">♥</span> · <a href="https://channs.cc.cd">channs.cc.cd</a></p>
+  <p>Chans TV is based on <a href="https://github.com/truelockmc/streambert" target="_blank" rel="noopener">Streambert</a> by truelockmc, licensed under GPL-3.0. Movie and series information comes from TMDB; Chans TV is not endorsed or certified by TMDB.</p>
+</footer>
+
+<script>
+  // Put your installer links here once you have builds. Empty = shows "coming soon".
+  const DOWNLOADS = {
+    windows: "",
+    mac: "",
+    linux: "",
+  };
+
+  let missing = 0;
+  document.querySelectorAll("[data-dl]").forEach((a) => {
+    const url = DOWNLOADS[a.dataset.dl];
+    if (url) {
+      a.href = url;
+    } else {
+      missing++;
+      a.setAttribute("aria-disabled", "true");
+      a.removeAttribute("href");
+      a.title = "Coming soon";
+    }
+  });
+  if (missing) document.getElementById("dl-note").textContent = "Installers are coming soon ✨";
+
+  // Pointer tilt on the app mock
+  const stage = document.getElementById("stage");
+  const mock = document.getElementById("mock");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still) {
+    stage.addEventListener("pointermove", (e) => {
+      const r = stage.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5;
+      const y = (e.clientY - r.top) / r.height - 0.5;
+      mock.style.setProperty("--ry", `${x * 18 - 6}deg`);
+      mock.style.setProperty("--rx", `${-y * 12 + 3}deg`);
+    });
+    stage.addEventListener("pointerleave", () => {
+      mock.style.removeProperty("--ry");
+      mock.style.removeProperty("--rx");
+    });
+  }
+</script>
+</body>
+</html>
